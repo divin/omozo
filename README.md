@@ -84,3 +84,7 @@ Docling integration tests are opt-in (they download a tokenizer and convert real
 ```sh
 OMOZO_INTEGRATION=1 uv run pytest tests/test_docling_integration.py -q
 ```
+
+## 📄 License
+
+Licensed under the GNU Affero General Public License v3.0 — see [LICENSE](LICENSE).
