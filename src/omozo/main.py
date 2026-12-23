@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
 import sys
@@ -286,6 +287,22 @@ def _run_ingest_once(
         print(f"ingest-loop: {report.summary()}", flush=True)
         for failed in report.failed:
             print(f"ingest-loop: failed: {failed}", file=sys.stderr, flush=True)
+        removed = _gc_after_ingest(conn, cfg.gc_age_days)
+        if removed:
+            print(
+                f"ingest-loop: gc removed {removed} old superseded memories", flush=True
+            )
+
+
+def _gc_after_ingest(
+    conn: sqlite3.Connection, age_days: int, now: str | None = None
+) -> int:
+    """Purge superseded memories older than age_days; returns rows removed.
+
+    Runs after every ingest-loop tick (including --once) so stale
+    superseded rows never accumulate between manual `omozo gc` runs.
+    """
+    return gc(conn, age_days, now=now)
 
 
 def _ingest_loop(cfg: Config, args) -> int:
@@ -359,6 +376,19 @@ def _stats(cfg: Config) -> int:
     )
     print(f"conversations: {conversations}")
     print(f"chunks:        {chunks}")
+    last_ingest_at = db.get_meta(conn, "last_ingest_at")
+    if last_ingest_at is None:
+        print("last ingest:   never")
+    else:
+        print(
+            f"last ingest:   {last_ingest_at} "
+            f"(added {db.get_meta(conn, 'last_ingest_added', '0')}, "
+            f"removed {db.get_meta(conn, 'last_ingest_removed', '0')}, "
+            f"failed {db.get_meta(conn, 'last_ingest_failed_count', '0')})"
+        )
+        failed_paths = json.loads(db.get_meta(conn, "last_ingest_failed") or "[]")
+        for failed_path in failed_paths:
+            print(f"last ingest failed: {failed_path}")
     return 0
 
 

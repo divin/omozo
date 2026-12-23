@@ -24,6 +24,7 @@ class Config:
     doc_min_sim: float
     relative_gap: float
     debug_scores: bool
+    gc_age_days: int
     host: str
     port: int
 
@@ -62,6 +63,8 @@ class Config:
             except ValueError as exc:
                 raise ValueError(f"{name} must be a number, got {raw!r}") from exc
 
+        if get_int("OMOZO_GC_AGE_DAYS", 30) < 1:
+            raise ValueError("OMOZO_GC_AGE_DAYS must be >= 1")
         if get_int("OMOZO_EMBED_BATCH_SIZE", 32) < 1:
             raise ValueError("OMOZO_EMBED_BATCH_SIZE must be >= 1")
         if get_int("OMOZO_EMBED_MAX_RETRIES", 3) < 0:
@@ -108,6 +111,7 @@ class Config:
             doc_min_sim=doc_min_sim,
             relative_gap=relative_gap,
             debug_scores=get_bool("OMOZO_DEBUG_SCORES", False),
+            gc_age_days=get_int("OMOZO_GC_AGE_DAYS", 30),
             host=get("OMOZO_HOST", "0.0.0.0"),
             port=get_int("OMOZO_PORT", 8000),
         )

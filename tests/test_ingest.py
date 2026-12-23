@@ -133,6 +133,28 @@ def test_prune_preserves_sources_of_missing_root(conn, embedder, tmp_path):
     assert str(tmp_path / "docs-2" / "new.md") in paths
 
 
+def test_ingest_records_last_run_meta(conn, embedder, tmp_path):
+    from omozo import db
+
+    root = _mk_root(tmp_path)
+    _write(root, "good.md", "good document")
+    bad = root / "bad.md"
+    bad.write_text("bad document", encoding="utf-8")
+
+    def flaky_convert(file: Path):
+        if file.name == "bad.md":
+            raise RuntimeError("conversion exploded")
+        return fake_convert_and_chunk(file)
+
+    ingest.ingest(conn, embedder, [root], [root], convert_and_chunk=flaky_convert)
+    assert db.get_meta(conn, "last_ingest_added") == "1"
+    assert db.get_meta(conn, "last_ingest_failed_count") == "1"
+    assert db.get_meta(conn, "last_ingest_at") is not None
+    import json
+
+    assert json.loads(db.get_meta(conn, "last_ingest_failed") or "") == [str(bad)]
+
+
 def test_classify_root_falls_back_to_parent(tmp_path):
     orphan = tmp_path / "elsewhere" / "x.md"
     orphan.parent.mkdir()

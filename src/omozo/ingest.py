@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import json
 import os
 import sqlite3
 import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 INGEST_LOCK_NAME = "omozo-ingest.lock"
@@ -155,8 +157,22 @@ def ingest(
         # Only prune under roots that were actually walked: a missing /
         # unmounted root must not lose its indexed sources.
         report.removed = _prune(conn, docs_dirs, seen, prune_roots)
+    _record_run(conn, report)
     conn.commit()
     return report
+
+
+def _record_run(conn: sqlite3.Connection, report: IngestReport) -> None:
+    """Persist a last-run marker so `omozo stats` shows what the nightly
+    ingest did (and what failed) without digging through container logs.
+    Failed paths are capped at 20; the count is always exact."""
+    from omozo import db
+
+    db.set_meta(conn, "last_ingest_at", datetime.now(UTC).isoformat(timespec="seconds"))
+    db.set_meta(conn, "last_ingest_added", str(report.added))
+    db.set_meta(conn, "last_ingest_removed", str(report.removed))
+    db.set_meta(conn, "last_ingest_failed_count", str(len(report.failed)))
+    db.set_meta(conn, "last_ingest_failed", json.dumps(report.failed[:20]))
 
 
 def _ingest_file(
