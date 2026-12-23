@@ -121,6 +121,7 @@ def ingest(
     docs_dirs: list[Path],
     *,
     prune: bool = False,
+    prune_roots: list[Path] | None = None,
     convert_and_chunk=None,
 ) -> IngestReport:
     """Ingest one or more paths; skip unchanged files by content hash.
@@ -151,7 +152,9 @@ def ingest(
                 report.failed.append(str(file))
                 print(f"ingest: FAILED {file}: {exc}", file=sys.stderr)
     if prune:
-        report.removed = _prune(conn, docs_dirs, seen)
+        # Only prune under roots that were actually walked: a missing /
+        # unmounted root must not lose its indexed sources.
+        report.removed = _prune(conn, docs_dirs, seen, prune_roots)
     conn.commit()
     return report
 
@@ -249,13 +252,24 @@ def _replace_chunks(
         )
 
 
-def _prune(conn: sqlite3.Connection, docs_dirs: list[Path], seen: set[Path]) -> int:
-    """Remove sources under the configured roots whose files no longer exist."""
+def _prune(
+    conn: sqlite3.Connection,
+    docs_dirs: list[Path],
+    seen: set[Path],
+    prune_roots: list[Path] | None = None,
+) -> int:
+    """Remove sources under walked roots whose files no longer exist.
+
+    prune_roots defaults to all configured docs_dirs (manual ingest).
+    ingest_all passes only the roots that existed at walk time, so a
+    missing root's sources survive until it comes back.
+    """
+    allowed_roots = docs_dirs if prune_roots is None else prune_roots
     removed = 0
     for row in conn.execute("SELECT id, path FROM sources").fetchall():
         path = Path(row["path"])
         root, _ = classify_root(path, docs_dirs)
-        if root not in docs_dirs:
+        if root not in allowed_roots:
             continue
         if path in seen or path.exists():
             continue
@@ -288,5 +302,6 @@ def ingest_all(
         existing,
         docs_dirs,
         prune=prune,
+        prune_roots=existing,
         convert_and_chunk=convert_and_chunk,
     )

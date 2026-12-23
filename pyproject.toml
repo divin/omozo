@@ -1,6 +1,6 @@
 [project]
 name = "omozo"
-version = "0.2.0"
+version = "0.2.1"
 description = "Local-first RAG and agent memory"
 readme = "README.md"
 authors = [

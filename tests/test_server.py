@@ -115,6 +115,55 @@ async def test_memory_save_reports_supersede(conn, embedder):
         assert "Superseded m1" in result.content[0].text
 
 
+async def test_memory_search_respects_memory_min_sim(conn, embedder):
+    embedder.set("zebra stripes pattern", [1.0, 0.0, 0, 0, 0, 0, 0, 0])
+    embedder.set("unrelated query words", [1.0, 0.0, 0, 0, 0, 0, 0, 0])
+    async with Client(_mk_server(conn, embedder)) as client:
+        await client.call_tool(
+            "memory_save",
+            {
+                "facts": [
+                    {
+                        "text": "zebra stripes pattern",
+                        "kind": "fact",
+                        "importance": 3,
+                    }
+                ]
+            },
+        )
+        result = await client.call_tool(
+            "memory_search", {"query": "unrelated query words"}
+        )
+        assert "zebra stripes pattern" in result.content[0].text
+    # A floor above any possible cosine must prune the hit: the
+    # build_server memory_min_sim must reach memory.search, not default.
+    async with Client(_mk_server(conn, embedder, memory_min_sim=1.1)) as client:
+        result = await client.call_tool(
+            "memory_search", {"query": "unrelated query words"}
+        )
+        assert result.content[0].text.startswith("No confident matches")
+
+
+async def test_memory_search_debug_scores(conn, embedder):
+    embedder.set("alpha fact text", [1.0, 0.0, 0, 0, 0, 0, 0, 0])
+    embedder.set("alpha query", [1.0, 0.0, 0, 0, 0, 0, 0, 0])
+    async with Client(_mk_server(conn, embedder, debug_scores=True)) as client:
+        await client.call_tool(
+            "memory_save",
+            {
+                "facts": [
+                    {
+                        "text": "alpha fact text",
+                        "kind": "fact",
+                        "importance": 3,
+                    }
+                ]
+            },
+        )
+        result = await client.call_tool("memory_search", {"query": "alpha query"})
+        assert "sim 1.00" in result.content[0].text
+
+
 async def test_empty_search(conn, embedder):
     mcp = _mk_server(conn, embedder)
     async with Client(mcp) as client:

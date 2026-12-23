@@ -1,5 +1,6 @@
 """Ingestion tests: walk, hash-skip, replace, prune, root labels."""
 
+import shutil
 from pathlib import Path
 
 from omozo import ingest
@@ -109,6 +110,27 @@ def test_ingest_multiple_roots_get_distinct_labels(conn, embedder, tmp_path):
         for r in conn.execute("SELECT root, rel_path FROM sources").fetchall()
     }
     assert rows == {"docs-1": "same.md", "docs-2": "same.md"}
+
+
+def test_prune_preserves_sources_of_missing_root(conn, embedder, tmp_path):
+    """A root that is unmounted/missing at run time must not be pruned."""
+    root1 = _mk_root(tmp_path, "docs-1")
+    root2 = _mk_root(tmp_path, "docs-2")
+    _write(root1, "keep.md", "keep this document")
+    ingest.ingest_all(
+        conn, embedder, [root1, root2], convert_and_chunk=fake_convert_and_chunk
+    )
+    assert conn.execute("SELECT COUNT(*) FROM sources").fetchone()[0] == 1
+
+    # Simulate docs-1 unmounting before the next nightly run.
+    shutil.rmtree(root1)
+    _write(root2, "new.md", "new document")
+    ingest.ingest_all(
+        conn, embedder, [root1, root2], convert_and_chunk=fake_convert_and_chunk
+    )
+    paths = {r["path"] for r in conn.execute("SELECT path FROM sources")}
+    assert str(tmp_path / "docs-1" / "keep.md") in paths
+    assert str(tmp_path / "docs-2" / "new.md") in paths
 
 
 def test_classify_root_falls_back_to_parent(tmp_path):

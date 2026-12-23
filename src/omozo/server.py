@@ -74,7 +74,16 @@ def build_server(
     def memory_search(query: str, k: int = 5) -> str:
         """Search durable memories about the user: preferences, decisions, events, and summaries of past conversations. Use for personal context. For reference material from documents, use doc_search instead."""
         with lock:
-            return memory.search(conn, embedder, query, k, preview_chars)
+            return memory.search(
+                conn,
+                embedder,
+                query,
+                k,
+                preview_chars,
+                min_sim=memory_min_sim,
+                gap_ratio=relative_gap,
+                debug_scores=debug_scores,
+            )
 
     @mcp.tool
     def doc_search(query: str, k: int = 5, source: str | None = None) -> str:
