@@ -114,7 +114,12 @@ def _serve(cfg: Config) -> int:
     if not cfg.embed_url:
         print("error: OMOZO_EMBED_URL is required", file=sys.stderr)
         return 2
-    embedder = EmbeddingClient(cfg.embed_url, cfg.embed_model)
+    embedder = EmbeddingClient(
+        cfg.embed_url,
+        cfg.embed_model,
+        batch_size=cfg.embed_batch_size,
+        max_retries=cfg.embed_max_retries,
+    )
     try:
         dim = embedder.probe_dim()
     except EmbeddingError as exc:
@@ -176,7 +181,12 @@ def _make_embedder(cfg: Config) -> EmbeddingClient:
     if not cfg.embed_url:
         print("error: OMOZO_EMBED_URL is required", file=sys.stderr)
         raise SystemExit(2)
-    return EmbeddingClient(cfg.embed_url, cfg.embed_model)
+    return EmbeddingClient(
+        cfg.embed_url,
+        cfg.embed_model,
+        batch_size=cfg.embed_batch_size,
+        max_retries=cfg.embed_max_retries,
+    )
 
 
 def _check_model(conn: sqlite3.Connection, cfg: Config) -> None:

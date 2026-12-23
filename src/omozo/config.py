@@ -13,6 +13,8 @@ class Config:
     docs_dirs: tuple[Path, ...]
     embed_url: str
     embed_model: str
+    embed_batch_size: int
+    embed_max_retries: int
     rerank_url: str | None
     rerank_model: str
     mcp_token: str | None
@@ -60,6 +62,11 @@ class Config:
             except ValueError as exc:
                 raise ValueError(f"{name} must be a number, got {raw!r}") from exc
 
+        if get_int("OMOZO_EMBED_BATCH_SIZE", 32) < 1:
+            raise ValueError("OMOZO_EMBED_BATCH_SIZE must be >= 1")
+        if get_int("OMOZO_EMBED_MAX_RETRIES", 3) < 0:
+            raise ValueError("OMOZO_EMBED_MAX_RETRIES must be >= 0")
+
         preview_chars = get_int("OMOZO_PREVIEW_CHARS", 600)
         if preview_chars < 1:
             raise ValueError("OMOZO_PREVIEW_CHARS must be >= 1")
@@ -90,6 +97,8 @@ class Config:
             docs_dirs=docs_dirs,
             embed_url=get("OMOZO_EMBED_URL"),
             embed_model=get("OMOZO_EMBED_MODEL", "bge-m3"),
+            embed_batch_size=get_int("OMOZO_EMBED_BATCH_SIZE", 32),
+            embed_max_retries=get_int("OMOZO_EMBED_MAX_RETRIES", 3),
             rerank_url=get("OMOZO_RERANK_URL") or None,
             rerank_model=get("OMOZO_RERANK_MODEL", "bge-reranker-v2-m3"),
             mcp_token=get("OMOZO_MCP_TOKEN") or None,

@@ -17,10 +17,17 @@ from pathlib import Path
 
 from omozo.ingest import Chunk
 
-_CHUNK_TOKENS = 512
-_EMBED_MODEL = "BAAI/bge-m3"
+# Embed-model name (as configured in OMOZO_EMBED_MODEL) -> Hugging Face
+# tokenizer id for chunking. Names already containing "/" pass through
+# unchanged, as do unknown bare names (from_pretrained may resolve them).
+_TOKENIZER_IDS = {
+    "bge-m3": "BAAI/bge-m3",
+    "nomic-embed-text": "nomic-ai/nomic-embed-text",
+    "nomic-embed-text-v1.5": "nomic-ai/nomic-embed-text-v1.5",
+}
 _converter = None  # cache DocumentConverter across files
 _chunker = None
+_converter_key: tuple[str, int] | None = None  # (tokenizer id, chunk tokens)
 
 
 def _ocr_models_dir() -> Path:
@@ -96,7 +103,25 @@ def _ensure_ocr_models(models_dir: Path) -> None:
     print(f"omozo: RapidOCR models ready in {models_dir}", flush=True)
 
 
-def _make_converter():
+def _tokenizer_id_for(embed_model: str) -> str:
+    """Map an OMOZO_EMBED_MODEL name to the tokenizer used for chunking."""
+    return _TOKENIZER_IDS.get(embed_model, embed_model)
+
+
+def _chunk_tokens_from_env() -> int:
+    raw = os.environ.get("OMOZO_CHUNK_TOKENS", "").strip()
+    if not raw:
+        return 512
+    try:
+        tokens = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"OMOZO_CHUNK_TOKENS must be an integer, got {raw!r}") from exc
+    if tokens < 1:
+        raise ValueError(f"OMOZO_CHUNK_TOKENS must be >= 1, got {tokens}")
+    return tokens
+
+
+def _make_converter(embed_model: str, chunk_tokens: int):
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
@@ -114,7 +139,7 @@ def _make_converter():
     pipeline_options = PdfPipelineOptions(ocr_options=ocr_options)
 
     tokenizer = HuggingFaceTokenizer.from_pretrained(
-        _EMBED_MODEL, max_tokens=_CHUNK_TOKENS
+        _tokenizer_id_for(embed_model), max_tokens=chunk_tokens
     )
     chunker = HybridChunker(tokenizer=tokenizer)
     converter = DocumentConverter(
@@ -129,15 +154,30 @@ def _make_converter():
 _IMAGE_SUFFIXES = {".pdf", ".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".webp"}
 
 
-def convert_and_chunk(path: Path) -> list[Chunk]:
-    """Convert one document with Docling and produce contextualized chunks."""
-    global _converter, _chunker
+def convert_and_chunk(
+    path: Path, embed_model: str | None = None, chunk_tokens: int | None = None
+) -> list[Chunk]:
+    """Convert one document with Docling and produce contextualized chunks.
+
+    embed_model defaults to OMOZO_EMBED_MODEL ("bge-m3") and chunk_tokens
+    to OMOZO_CHUNK_TOKENS (512); the converter is cached per resolved
+    (tokenizer id, chunk tokens) pair.
+    """
+    global _converter, _chunker, _converter_key
+    resolved_model = (
+        embed_model or os.environ.get("OMOZO_EMBED_MODEL", "").strip() or "bge-m3"
+    )
+    resolved_tokens = (
+        chunk_tokens if chunk_tokens is not None else _chunk_tokens_from_env()
+    )
+    cache_key = (_tokenizer_id_for(resolved_model), resolved_tokens)
     if path.suffix.lower() in _IMAGE_SUFFIXES:
         # OCR models must exist before docling builds the pdf/image pipeline;
         # defer the download until a scanned document actually needs them.
         _ensure_ocr_models(_ocr_models_dir())
-    if _converter is None or _chunker is None:
-        _converter, _chunker = _make_converter()
+    if _converter is None or _chunker is None or _converter_key != cache_key:
+        _converter, _chunker = _make_converter(resolved_model, resolved_tokens)
+        _converter_key = cache_key
     assert _chunker is not None
 
     result = _converter.convert(str(path))
