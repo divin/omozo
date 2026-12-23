@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sqlite3
 import sys
 import time
+from datetime import UTC, datetime, timedelta
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import uvicorn
 
@@ -49,8 +52,14 @@ def main(argv: list[str] | None = None) -> int:
     loop_p = sub.add_parser(
         "ingest-loop", help="run ingest --all on a schedule (compose sidecar)"
     )
-    loop_p.add_argument(
-        "--interval", type=int, default=3600, help="seconds between runs"
+    schedule = loop_p.add_mutually_exclusive_group()
+    schedule.add_argument(
+        "--at",
+        default=None,
+        help="run once daily at this local time, HH:MM (default: 01:00)",
+    )
+    schedule.add_argument(
+        "--interval", type=int, default=None, help="seconds between runs"
     )
     loop_p.add_argument(
         "--once", action="store_true", help="run once and exit (for tests)"
@@ -83,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "ingest":
         return _ingest(cfg, args)
     if args.command == "ingest-loop":
+        if args.at is not None:
+            try:
+                parse_at(args.at)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
         return _ingest_loop(cfg, args)
     if args.command == "stats":
         return _stats(cfg)
@@ -207,6 +222,62 @@ def _ingest(cfg: Config, args) -> int:
     return 0
 
 
+def parse_at(value: str) -> tuple[int, int]:
+    """Parse a ``--at`` wall-clock time (``HH:MM``) into ``(hour, minute)``.
+
+    Raises:
+        ValueError: if the value is not a valid 24-hour ``HH:MM`` time.
+    """
+    parts = value.split(":")
+    if len(parts) != 2:
+        raise ValueError(f"--at must be HH:MM, got {value!r}")
+    try:
+        hour, minute = int(parts[0]), int(parts[1])
+    except ValueError as exc:
+        raise ValueError(f"--at must be HH:MM, got {value!r}") from exc
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        raise ValueError(f"--at must be a 24-hour time, got {value!r}")
+    return hour, minute
+
+
+def seconds_until_next_run(
+    now: datetime, at_hour: int, at_minute: int, time_zone_name: str
+) -> float:
+    """Seconds from ``now`` until the next ``at_hour:at_minute`` in ``time_zone_name``.
+
+    A naive ``now`` is read as wall-clock time in ``time_zone_name``. If the
+    target time has already passed today (including exactly ``now``), the
+    next occurrence is tomorrow — the loop never runs a catch-up ingest.
+    """
+    tz = ZoneInfo(time_zone_name)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=tz)
+    now = now.astimezone(tz)
+    target = now.replace(hour=at_hour, minute=at_minute, second=0, microsecond=0)
+    if target <= now:
+        target += timedelta(days=1)
+    return (target - now).total_seconds()
+
+
+def _run_ingest_once(
+    cfg: Config,
+    conn: sqlite3.Connection,
+    embedder: EmbeddingClient,
+    docs_dirs: list[Path],
+) -> None:
+    with ingest.ingest_lock(cfg.data_dir) as acquired:
+        if not acquired:
+            print(
+                "ingest-loop: skipping tick, another ingest run holds the lock",
+                flush=True,
+            )
+            return
+        report = ingest.ingest_all(conn, embedder, docs_dirs, prune=True)
+        print(f"ingest-loop: {report.summary()}", flush=True)
+        for failed in report.failed:
+            print(f"ingest-loop: failed: {failed}", file=sys.stderr, flush=True)
+
+
 def _ingest_loop(cfg: Config, args) -> int:
     try:
         conn = _open_for_ingest(cfg)
@@ -216,34 +287,42 @@ def _ingest_loop(cfg: Config, args) -> int:
     _check_model(conn, cfg)
     embedder = _make_embedder(cfg)
     docs_dirs = _docs_dirs(cfg)
-    print(
-        f"omozo {_omozo_version()} ingest-loop: interval={args.interval}s"
-        f" roots={list(map(str, docs_dirs))}",
-        flush=True,
-    )
+    if args.interval is not None:
+        print(
+            f"omozo {_omozo_version()} ingest-loop: interval={args.interval}s"
+            f" roots={list(map(str, docs_dirs))}",
+            flush=True,
+        )
+    else:
+        at_hour, at_minute = parse_at(args.at or "01:00")
+        time_zone_name = os.environ.get("TZ") or "Europe/Berlin"
+        print(
+            f"omozo {_omozo_version()} ingest-loop: daily at {at_hour:02d}:{at_minute:02d}"
+            f" {time_zone_name} roots={list(map(str, docs_dirs))}",
+            flush=True,
+        )
+    if args.interval is None and not args.once:
+        wait = seconds_until_next_run(
+            datetime.now(UTC), at_hour, at_minute, time_zone_name
+        )
+        print(f"ingest-loop: first run in {wait / 3600:.1f}h", flush=True)
+        time.sleep(wait)
     while True:
         try:
-            with ingest.ingest_lock(cfg.data_dir) as acquired:
-                if not acquired:
-                    print(
-                        "ingest-loop: skipping tick, another ingest run holds the lock",
-                        flush=True,
-                    )
-                else:
-                    report = ingest.ingest_all(conn, embedder, docs_dirs, prune=True)
-                    print(f"ingest-loop: {report.summary()}", flush=True)
-                    for failed in report.failed:
-                        print(
-                            f"ingest-loop: failed: {failed}",
-                            file=sys.stderr,
-                            flush=True,
-                        )
+            _run_ingest_once(cfg, conn, embedder, docs_dirs)
         except Exception as exc:  # noqa: BLE001 - keep the loop alive on transient failures
             conn.rollback()  # never leave an open write transaction on the shared connection
             print(f"ingest-loop: run failed: {exc}", file=sys.stderr, flush=True)
         if args.once:
             return 0
-        time.sleep(args.interval)
+        if args.interval is not None:
+            time.sleep(args.interval)
+        else:
+            wait = seconds_until_next_run(
+                datetime.now(UTC), at_hour, at_minute, time_zone_name
+            )
+            print(f"ingest-loop: next run in {wait / 3600:.1f}h", flush=True)
+            time.sleep(wait)
 
 
 def _stats(cfg: Config) -> int:

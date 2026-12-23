@@ -27,9 +27,10 @@
   `/data/docs-1`. Several roots can be mounted read-only side by side;
   `OMOZO_DOCS_DIRS` lists them and `omozo ingest --all` walks each.
 
-- **Ingest loop** — the scheduled batch runner (`omozo ingest-loop --interval
-  N`, compose sidecar) that triggers `omozo ingest --all` on a clock. A clock
-  around a batch, not a file watcher.
+- **Ingest loop** — the scheduled batch runner (`omozo ingest-loop --at
+  HH:MM`, compose sidecar) that triggers `omozo ingest --all` once daily at
+  a fixed local time (default 01:00, in `TZ`). `--interval N` is the
+  fixed-seconds alternative. A clock around a batch, not a file watcher.
 
 - **Supersede** — the only way memories change: a new memory marks an older,
   conflicting or duplicate memory as superseded. Superseded memories stay in

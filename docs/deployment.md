@@ -40,7 +40,9 @@ services:
   ingest-worker:
     image: ghcr.io/divin/omozo:latest
     user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
-    command: ["omozo", "ingest-loop", "--interval", "3600"]
+    # Once daily at 01:00 in TZ (default 01:00); --interval N for fixed
+    # second-based ticks instead. --once runs immediately and exits.
+    command: ["omozo", "ingest-loop", "--at", "01:00"]
     environment:
       OMOZO_EMBED_URL: ${OMOZO_EMBED_URL:?Set OMOZO_EMBED_URL in .env}
       OMOZO_EMBED_MODEL: ${OMOZO_EMBED_MODEL:-bge-m3}
