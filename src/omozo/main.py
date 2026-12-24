@@ -18,7 +18,7 @@ import uvicorn
 from omozo import db, ingest, server
 from omozo.config import Config
 from omozo.embed import EmbeddingClient, EmbeddingError
-from omozo.memory import gc, search_transcripts
+from omozo.memory import dream, gc, search_transcripts
 from omozo.rerank import RerankClient
 
 
@@ -75,6 +75,28 @@ def main(argv: list[str] | None = None) -> int:
     )
     gc_p.add_argument("--age-days", type=int, default=30, help="age floor in days")
 
+    dream_p = sub.add_parser(
+        "dream",
+        help="archive stale low-importance facts/events (never deletes)",
+    )
+    dream_p.add_argument(
+        "--age-days",
+        type=int,
+        default=None,
+        help="staleness floor in days (default: OMOZO_DREAM_AGE_DAYS)",
+    )
+    dream_p.add_argument(
+        "--max-importance",
+        type=int,
+        default=None,
+        help="importance ceiling (default: OMOZO_DREAM_MAX_IMPORTANCE)",
+    )
+    dream_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report candidates without archiving anything",
+    )
+
     tr_p = sub.add_parser(
         "transcripts", help="full-text search over stored conversation transcripts"
     )
@@ -106,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
         return _forget(cfg, args.memory_id)
     if args.command == "gc":
         return _gc(cfg, args.age_days)
+    if args.command == "dream":
+        return _dream(cfg, args)
     if args.command == "transcripts":
         return _transcripts(cfg, args.query, args.limit)
     return 2  # pragma: no cover
@@ -292,6 +316,17 @@ def _run_ingest_once(
             print(
                 f"ingest-loop: gc removed {removed} old superseded memories", flush=True
             )
+        if cfg.dream_enabled:
+            report = dream(
+                conn,
+                age_days=cfg.dream_age_days,
+                max_importance=cfg.dream_max_importance,
+            )
+            if report["archived"]:
+                print(
+                    f"ingest-loop: dream archived {len(report['archived'])} memories",
+                    flush=True,
+                )
 
 
 def _gc_after_ingest(
@@ -372,7 +407,7 @@ def _stats(cfg: Config) -> int:
     print(f"embed model:   {db.get_meta(conn, 'embed_model')}")
     print(f"embed dim:     {db.get_meta(conn, 'embed_dim')}")
     print(
-        f"memories:      {counts.get('active', 0)} active, {counts.get('superseded', 0)} superseded"
+        f"memories:      {counts.get('active', 0)} active, {counts.get('superseded', 0)} superseded, {counts.get('archived', 0)} archived"
     )
     print(f"conversations: {conversations}")
     print(f"chunks:        {chunks}")
@@ -389,6 +424,37 @@ def _stats(cfg: Config) -> int:
         failed_paths = json.loads(db.get_meta(conn, "last_ingest_failed") or "[]")
         for failed_path in failed_paths:
             print(f"last ingest failed: {failed_path}")
+    return 0
+
+
+def _dream(cfg: Config, args) -> int:
+    try:
+        conn = _open_existing(cfg)
+    except db.MetaMismatch as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    age_days = args.age_days if args.age_days is not None else cfg.dream_age_days
+    max_importance = (
+        args.max_importance
+        if args.max_importance is not None
+        else cfg.dream_max_importance
+    )
+    try:
+        report = dream(
+            conn,
+            age_days=age_days,
+            max_importance=max_importance,
+            dry_run=args.dry_run,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    verb = "would archive" if args.dry_run else "archived"
+    ids = ", ".join(f"m{i}" for i in report["archived"]) or "none"
+    print(
+        f"dream: {verb} {len(report['archived'])} memories ({ids})"
+        f" (age>{age_days}d, importance<={max_importance})"
+    )
     return 0
 
 

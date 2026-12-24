@@ -292,10 +292,59 @@ def _serialize(vec: list[float]) -> bytes:
     return sqlite_vec.serialize_float32(vec)
 
 
+DREAM_KINDS = ("fact", "event")
+
+
+def dream(
+    conn: sqlite3.Connection,
+    now: str | None = None,
+    *,
+    age_days: int = 180,
+    max_importance: int = 2,
+    dry_run: bool = False,
+) -> dict:
+    """Archive stale, low-importance facts and events. Returns report.
+
+    A memory is a candidate when it is active, its kind is fact or event,
+    its importance is at most ``max_importance``, and its ``last_accessed``
+    is older than ``age_days`` days. Preferences, decisions, and summaries
+    are never archived automatically. Archiving removes the row from the
+    vector index but keeps the row (with ``archived_at``) as the audit
+    trail; archived rows are never deleted by gc. With ``dry_run`` the
+    report is computed without writing anything.
+    """
+    if age_days < 1:
+        raise ValueError("age_days must be >= 1")
+    if not 1 <= max_importance <= 5:
+        raise ValueError("max_importance must be in 1..5")
+    now = now or utcnow_iso()
+    cutoff = (datetime.fromisoformat(now) - timedelta(days=age_days)).isoformat(
+        timespec="seconds"
+    )
+    placeholders = ", ".join("?" * len(DREAM_KINDS))
+    candidates = conn.execute(
+        f"SELECT id FROM memory_rows WHERE status = 'active'"
+        f" AND kind IN ({placeholders}) AND importance <= ?"
+        f" AND last_accessed < ? ORDER BY id",
+        (*DREAM_KINDS, max_importance, cutoff),
+    ).fetchall()
+    archived = [row["id"] for row in candidates]
+    if dry_run or not archived:
+        return {"archived": archived, "dry_run": dry_run}
+    for memory_id in archived:
+        conn.execute(
+            "UPDATE memory_rows SET status = 'archived', archived_at = ? WHERE id = ?",
+            (now, memory_id),
+        )
+        conn.execute("DELETE FROM memories WHERE rowid = ?", (memory_id,))
+    conn.commit()
+    return {"archived": archived, "dry_run": False}
+
+
 def gc(conn: sqlite3.Connection, age_days: int, now: str | None = None) -> int:
     """Purge memories superseded more than age_days ago. Returns rows removed.
 
-    Active memories are never touched; superseded rows are the audit trail
+    Active and archived memories are never touched; superseded rows are the audit trail
     of the supersede policy and only leave the database here, deliberately.
     Age is measured from superseded_at (when the row became dead), not
     created_at (a fresh memory can be superseded immediately).

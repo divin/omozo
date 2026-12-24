@@ -27,6 +27,9 @@ def _make_cfg(tmp_path: Path, embed_model: str = "test-model") -> Config:
         host="127.0.0.1",
         port=8000,
         gc_age_days=30,
+        dream_enabled=False,
+        dream_age_days=180,
+        dream_max_importance=2,
     )
 
 

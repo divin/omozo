@@ -25,8 +25,8 @@ services:
       OMOZO_MCP_TOKEN: ${OMOZO_MCP_TOKEN:-}
       OMOZO_PREVIEW_CHARS: ${OMOZO_PREVIEW_CHARS:-600}
       OMOZO_DEDUPE_THRESHOLD: ${OMOZO_DEDUPE_THRESHOLD:-0.92}
-      OMOZO_MEMORY_MIN_SIM: ${OMOZO_MEMORY_MIN_SIM:-0.35}
-      OMOZO_DOC_MIN_SIM: ${OMOZO_DOC_MIN_SIM:-0.35}
+      OMOZO_MEMORY_MIN_SIM: ${OMOZO_MEMORY_MIN_SIM:-0.55}
+      OMOZO_DOC_MIN_SIM: ${OMOZO_DOC_MIN_SIM:-0.60}
       OMOZO_RELATIVE_GAP: ${OMOZO_RELATIVE_GAP:-0.75}
       OMOZO_DEBUG_SCORES: ${OMOZO_DEBUG_SCORES:-}
       DATA_DIR: /data
@@ -54,6 +54,12 @@ services:
       OMOZO_EMBED_MAX_RETRIES: ${OMOZO_EMBED_MAX_RETRIES:-3}
       OMOZO_DOCS_DIRS: ${OMOZO_DOCS_DIRS:-/data/docs-1}
       DATA_DIR: /data
+      OMOZO_GC_AGE_DAYS: ${OMOZO_GC_AGE_DAYS:-30}
+      # Nightly dreaming (archive stale low-importance facts/events).
+      # Inspect first: docker compose exec omozo-ingest-worker omozo dream --dry-run
+      OMOZO_DREAM_ENABLED: ${OMOZO_DREAM_ENABLED:-false}
+      OMOZO_DREAM_AGE_DAYS: ${OMOZO_DREAM_AGE_DAYS:-180}
+      OMOZO_DREAM_MAX_IMPORTANCE: ${OMOZO_DREAM_MAX_IMPORTANCE:-2}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - ${HOST_DATA_DIR:-./data}:/data
@@ -99,6 +105,8 @@ docker compose exec omozo omozo ingest /data/docs-1/mybook.epub
 docker compose exec omozo omozo ingest /data/docs-2/notes --prune
 docker compose exec omozo omozo stats
 docker compose exec omozo omozo gc --age-days 30  # purge superseded beyond age floor
+docker compose exec omozo omozo dream --dry-run  # preview stale low-importance facts/events
+# docker compose exec omozo omozo dream  # archive them (never deletes)
 docker compose exec omozo omozo forget <memory-id>
 docker compose exec omozo omozo transcripts "fog signal"  # FTS over stored transcripts
 ```

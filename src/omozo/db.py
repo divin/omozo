@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS memory_rows (
   last_accessed TEXT NOT NULL,
   superseded_by INTEGER,
   superseded_at TEXT,
-  transcript_id INTEGER
+  transcript_id INTEGER,
+  archived_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS conversations (
@@ -151,6 +152,14 @@ def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
 
 def init_schema(conn: sqlite3.Connection, dim: int) -> None:
     conn.executescript(SCHEMA.format(dim=dim))
+    # Migration for databases created before the dreaming pass: add the
+    # archived_at column when missing. CREATE TABLE IF NOT EXISTS above
+    # does not alter an existing table.
+    columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(memory_rows)").fetchall()
+    }
+    if "archived_at" not in columns:
+        conn.execute("ALTER TABLE memory_rows ADD COLUMN archived_at TEXT")
     conn.commit()
 
 

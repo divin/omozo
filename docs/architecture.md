@@ -65,6 +65,20 @@
 6. Truncate to `k`, format compactly with stable ids and truncated previews
    (`OMOZO_PREVIEW_CHARS`). `OMOZO_DEBUG_SCORES=1` appends similarity scores
    to each hit — used for calibrating the `*_MIN_SIM` thresholds.
+   Calibrated 2026-12-24 (nomic-embed-text-v1.5, 40 labeled probes):
+   memory floor 0.55, doc floor 0.60; on-topic and off-topic score
+   distributions overlap, so the floors prune vector-only tail hits
+   only — the FTS exemption, not the floors, admits most off-topic hits.
+
+## Nightly dreaming (`omozo dream`)
+
+After each ingest-loop tick (when `OMOZO_DREAM_ENABLED`), active
+facts/events with importance `<= OMOZO_DREAM_MAX_IMPORTANCE` (2) not
+accessed within `OMOZO_DREAM_AGE_DAYS` (180) are archived: removed
+from the vector index, row kept with `archived_at`, excluded from
+search. Preferences, decisions, and summaries are never archived;
+archived rows are never deleted by `gc`. `omozo dream --dry-run`
+reports candidates without writing.
 
 ## Memory write pipeline (`memory_save`)
 

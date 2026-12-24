@@ -32,7 +32,7 @@ See [MCP tool contracts](docs/mcp-tools.md) for exact signatures, response forma
 
 ## 🔎 Search pipeline
 
-Both searches are hybrid: vector KNN and full-text results are fused with reciprocal rank fusion, then filtered by confidence — vector-only hits below a per-route similarity floor are dropped (full-text matches are exempt), with an optional relative-gap rule. A cross-encoder reranks document search over the top fused candidates; if the rerank endpoint fails, searches degrade to fused order and reranking is disabled until restart. Similarity thresholds start as bge-m3 priors and are meant to be calibrated against real queries (`OMOZO_DEBUG_SCORES=1`). See [architecture](docs/architecture.md).
+Both searches are hybrid: vector KNN and full-text results are fused with reciprocal rank fusion, then filtered by confidence — vector-only hits below a per-route similarity floor are dropped (full-text matches are exempt), with an optional relative-gap rule. A cross-encoder reranks document search over the top fused candidates; if the rerank endpoint fails, searches degrade to fused order and reranking is disabled until restart. Similarity thresholds are calibrated for nomic-embed-text-v1.5 (memory 0.55, doc 0.60, from 40 labeled probes on 2026-12-24); re-check with `OMOZO_DEBUG_SCORES=1` after an embedding-model change. See [architecture](docs/architecture.md).
 
 ## 📥 Document ingestion
 

@@ -25,6 +25,9 @@ class Config:
     relative_gap: float
     debug_scores: bool
     gc_age_days: int
+    dream_enabled: bool
+    dream_age_days: int
+    dream_max_importance: int
     host: str
     port: int
 
@@ -65,6 +68,11 @@ class Config:
 
         if get_int("OMOZO_GC_AGE_DAYS", 30) < 1:
             raise ValueError("OMOZO_GC_AGE_DAYS must be >= 1")
+        if get_int("OMOZO_DREAM_AGE_DAYS", 180) < 1:
+            raise ValueError("OMOZO_DREAM_AGE_DAYS must be >= 1")
+        dream_max_importance = get_int("OMOZO_DREAM_MAX_IMPORTANCE", 2)
+        if not 1 <= dream_max_importance <= 5:
+            raise ValueError("OMOZO_DREAM_MAX_IMPORTANCE must be in 1..5")
         if get_int("OMOZO_EMBED_BATCH_SIZE", 32) < 1:
             raise ValueError("OMOZO_EMBED_BATCH_SIZE must be >= 1")
         if get_int("OMOZO_EMBED_MAX_RETRIES", 3) < 0:
@@ -78,8 +86,12 @@ class Config:
         if not 0.0 < dedupe_threshold < 1.0:
             raise ValueError("OMOZO_DEDUPE_THRESHOLD must be in (0, 1)")
 
-        memory_min_sim = get_float("OMOZO_MEMORY_MIN_SIM", 0.35)
-        doc_min_sim = get_float("OMOZO_DOC_MIN_SIM", 0.35)
+        # Calibrated 2026-12-24 from 40 labeled probes against the
+        # nomic-embed-text-v1.5 deployment (see memory m157): on-topic
+        # top hits cluster at 0.57-0.85, off-topic at 0.45-0.70. The
+        # floors prune vector-only tail hits; FTS matches stay exempt.
+        memory_min_sim = get_float("OMOZO_MEMORY_MIN_SIM", 0.55)
+        doc_min_sim = get_float("OMOZO_DOC_MIN_SIM", 0.60)
         for name, value in (
             ("OMOZO_MEMORY_MIN_SIM", memory_min_sim),
             ("OMOZO_DOC_MIN_SIM", doc_min_sim),
@@ -112,6 +124,9 @@ class Config:
             relative_gap=relative_gap,
             debug_scores=get_bool("OMOZO_DEBUG_SCORES", False),
             gc_age_days=get_int("OMOZO_GC_AGE_DAYS", 30),
+            dream_enabled=get_bool("OMOZO_DREAM_ENABLED", False),
+            dream_age_days=get_int("OMOZO_DREAM_AGE_DAYS", 180),
+            dream_max_importance=dream_max_importance,
             host=get("OMOZO_HOST", "0.0.0.0"),
             port=get_int("OMOZO_PORT", 8000),
         )
